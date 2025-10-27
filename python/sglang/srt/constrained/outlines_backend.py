@@ -15,12 +15,10 @@
 
 import json
 import logging
-from typing import Dict, List, Optional, Tuple, Union
+from typing import Dict, List, Optional, Tuple, Union, TYPE_CHECKING
 
 import interegular
 import torch
-from outlines.fsm.guide import RegexGuide
-from outlines.models.transformers import TransformerTokenizer
 from pydantic import BaseModel
 
 from sglang.srt.constrained.base_grammar_backend import (
@@ -28,12 +26,36 @@ from sglang.srt.constrained.base_grammar_backend import (
     BaseGrammarBackend,
     BaseGrammarObject,
 )
-from sglang.srt.constrained.outlines_jump_forward import OutlinesJumpForwardMap
 
+if TYPE_CHECKING:  # pragma: no cover - import used only for type checking
+    from sglang.srt.constrained.outlines_jump_forward import OutlinesJumpForwardMap
+
+_OUTLINES_IMPORT_ERROR: ImportError | None = None
 try:
-    from outlines.fsm.json_schema import build_regex_from_schema
+    from outlines.fsm.guide import RegexGuide
+    from outlines.models.transformers import TransformerTokenizer
+except ImportError as exc:  # outlines is optional
+    RegexGuide = None  # type: ignore[assignment]
+    TransformerTokenizer = None  # type: ignore[assignment]
+    _OUTLINES_IMPORT_ERROR = exc
+
+_OUTLINES_CORE_IMPORT_ERROR: ImportError | None = None
+build_regex_from_schema = None
+try:
+    from outlines.fsm.json_schema import (
+        build_regex_from_schema as _build_regex_from_schema,  # type: ignore[assignment]
+    )
 except ImportError:
-    from outlines_core.fsm.json_schema import build_regex_from_schema
+    try:
+        from outlines_core.fsm.json_schema import (
+            build_regex_from_schema as _build_regex_from_schema,  # type: ignore[assignment]
+        )
+    except ImportError as exc:
+        _OUTLINES_CORE_IMPORT_ERROR = exc
+    else:
+        build_regex_from_schema = _build_regex_from_schema
+else:
+    build_regex_from_schema = _build_regex_from_schema
 
 
 logger = logging.getLogger(__name__)
@@ -42,8 +64,8 @@ logger = logging.getLogger(__name__)
 class OutlinesGrammar(BaseGrammarObject):
     def __init__(
         self,
-        guide: RegexGuide,
-        jump_forward_map: Union[OutlinesJumpForwardMap, None],
+        guide: "RegexGuide",
+        jump_forward_map: Optional["OutlinesJumpForwardMap"],
     ) -> None:
         super().__init__()
         self.guide = guide
@@ -118,6 +140,24 @@ class OutlinesGrammarBackend(BaseGrammarBackend):
         whitespace_pattern: str | None,
     ):
         super().__init__()
+
+        if RegexGuide is None or TransformerTokenizer is None:
+            msg = (
+                "Outlines grammar backend requires the optional `outlines` package. "
+                "Install it via `pip install sglang[outlines]`."
+            )
+            if _OUTLINES_IMPORT_ERROR is not None:
+                raise ImportError(msg) from _OUTLINES_IMPORT_ERROR
+            raise ImportError(msg)
+
+        if build_regex_from_schema is None:
+            msg = (
+                "Outlines grammar backend requires the optional `outlines-core` "
+                "package. Install it via `pip install sglang[outlines]`."
+            )
+            if _OUTLINES_CORE_IMPORT_ERROR is not None:
+                raise ImportError(msg) from _OUTLINES_CORE_IMPORT_ERROR
+            raise ImportError(msg)
 
         try:
             self.outlines_tokenizer = TransformerTokenizer(tokenizer)

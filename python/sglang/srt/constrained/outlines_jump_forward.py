@@ -23,17 +23,49 @@ from typing import Optional
 
 import interegular
 from interegular import InvalidSyntax
-from outlines.caching import cache
+
+try:
+    from outlines.caching import cache
+except ImportError:  # outlines is optional
+    def cache(expire=None, typed=False, ignore=()):
+        """Fallback no-op cache decorator when outlines is unavailable."""
+
+        def decorator(fn):
+            return fn
+
+        return decorator
 
 from sglang.srt.utils import get_bool_env_var
 
+_FSM_IMPORT_ERROR: ImportError | None = None
+FSMInfo = None
+make_byte_level_fsm = None
+make_deterministic_fsm = None
 try:
     # outlines >= 0.1.0
-    from outlines_core.fsm.outlines_core_rs import FSMInfo
-    from outlines_core.fsm.regex import make_byte_level_fsm, make_deterministic_fsm
+    from outlines_core.fsm.outlines_core_rs import FSMInfo as _FSMInfo
+    from outlines_core.fsm.regex import (
+        make_byte_level_fsm as _make_byte_level_fsm,
+        make_deterministic_fsm as _make_deterministic_fsm,
+    )
 except ImportError:
-    # outlines <= 0.0.46
-    from outlines.fsm.regex import FSMInfo, make_byte_level_fsm, make_deterministic_fsm
+    try:
+        # outlines <= 0.0.46
+        from outlines.fsm.regex import (
+            FSMInfo as _FSMInfo,
+            make_byte_level_fsm as _make_byte_level_fsm,
+            make_deterministic_fsm as _make_deterministic_fsm,
+        )
+    except ImportError as exc:
+        _FSM_IMPORT_ERROR = exc
+    else:
+        FSMInfo = _FSMInfo
+        make_byte_level_fsm = _make_byte_level_fsm
+        make_deterministic_fsm = _make_deterministic_fsm
+else:
+    FSMInfo = _FSMInfo
+    make_byte_level_fsm = _make_byte_level_fsm
+    make_deterministic_fsm = _make_deterministic_fsm
 
 IP_REGEX = r"((25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(25[0-5]|2[0-4]\d|[01]?\d\d?)"
 
@@ -60,6 +92,21 @@ def disk_cache(expire: Optional[float] = None, typed=False, ignore=()):
 
 @disk_cache()
 def init_state_to_jump_forward(regex_string):
+    if (
+        FSMInfo is None
+        or make_byte_level_fsm is None
+        or make_deterministic_fsm is None
+    ):
+        if _FSM_IMPORT_ERROR is not None:
+            raise ImportError(
+                "Outlines jump-forward utilities require the optional `outlines` "
+                "or `outlines-core` packages."
+            ) from _FSM_IMPORT_ERROR
+        raise ImportError(
+            "Outlines jump-forward utilities require the optional `outlines` "
+            "or `outlines-core` packages."
+        )
+
     try:
         regex_pattern = interegular.parse_pattern(regex_string)
     except InvalidSyntax as e:
