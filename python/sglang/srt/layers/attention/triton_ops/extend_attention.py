@@ -64,7 +64,11 @@ def _get_block_sizes_for_extend_attention(Lq: int, Lv: int):
         BLOCK_M, BLOCK_N = (64, 64)
         num_warps = 4
     else:
-        if _is_cuda and CUDA_CAPABILITY[0] >= 9:
+        if _is_cuda and CUDA_CAPABILITY[0] >= 12:
+            # Blackwell: keep blocks smaller to fit 101KB shared memory limit
+            BLOCK_M, BLOCK_N = (64, 64)
+            num_warps = 4
+        elif _is_cuda and CUDA_CAPABILITY[0] >= 9:
             # Hopper architecture (H100, etc.)
             if Lq <= 256:
                 BLOCK_M, BLOCK_N = (128, 64)
